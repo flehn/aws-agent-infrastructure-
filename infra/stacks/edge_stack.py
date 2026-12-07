@@ -17,7 +17,7 @@ from config import PlatformConfig
 from constructs import Construct
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-AGENT_DOCKER_DIR = REPO_ROOT / "backend" / "agent"
+BFF_DOCKER_DIR = REPO_ROOT / "backend" / "bff"
 
 
 class EdgeStack(Stack):
@@ -94,27 +94,20 @@ class EdgeStack(Stack):
             ),
         )
 
-        sessions_table.grant_read_write_data(task_def.task_role)
+        # Least-privilege: BFF reads session history and invokes only this AgentCore Runtime
+        sessions_table.grant_read_data(task_def.task_role)
         task_def.task_role.add_to_policy(
             iam.PolicyStatement(
                 sid="InvokeAgentCoreRuntime",
-                actions=[
-                    "bedrock-agentcore:InvokeAgentRuntime",
-                    "bedrock:InvokeModel",
-                    "bedrock:InvokeModelWithResponseStream",
-                ],
-                resources=["*"],
+                actions=["bedrock-agentcore:InvokeAgentRuntime"],
+                resources=[agent_runtime_arn, f"{agent_runtime_arn}/*"],
             )
         )
 
-        if config.agent_image_uri:
-            container_image = ecs.ContainerImage.from_registry(config.agent_image_uri)
-        elif config.skip_docker_build:
-            container_image = ecs.ContainerImage.from_registry(
-                "public.ecr.aws/docker/library/python:3.12-slim"
-            )
+        if config.bff_image_uri:
+            container_image = ecs.ContainerImage.from_registry(config.bff_image_uri)
         else:
-            container_image = ecs.ContainerImage.from_asset(str(AGENT_DOCKER_DIR))
+            container_image = ecs.ContainerImage.from_asset(str(BFF_DOCKER_DIR))
 
         log_group = logs.LogGroup(
             self,
@@ -130,11 +123,10 @@ class EdgeStack(Stack):
             logging=ecs.LogDrivers.aws_logs(stream_prefix="bff", log_group=log_group),
             environment={
                 "AWS_REGION": self.region,
-                "BEDROCK_MODEL_ID": config.bedrock_model_id,
-                "DYNAMODB_TABLE_NAME": sessions_table.table_name,
                 "AGENT_RUNTIME_ARN": agent_runtime_arn,
+                "DYNAMODB_TABLE_NAME": sessions_table.table_name,
+                "REQUIRE_AUTH_HEADER": "true",
                 "ENVIRONMENT": config.environment,
-                "LOCAL_MOCK_MODE": "false",
             },
         )
         container.add_port_mappings(ecs.PortMapping(container_port=8080))

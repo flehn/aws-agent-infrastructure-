@@ -18,18 +18,23 @@ from stacks.edge_stack import EdgeStack  # noqa: E402
 from stacks.network_stack import NetworkStack  # noqa: E402
 
 
-def build_app(context: dict | None = None) -> cdk.App:
+def build_app(
+    context: dict | None = None,
+    env: cdk.Environment | None = None,
+) -> cdk.App:
     app = cdk.App(context=context)
     config = PlatformConfig.from_context(app)
 
-    env = cdk.Environment(
-        account=os.getenv("CDK_DEFAULT_ACCOUNT", "111111111111"),
-        region=os.getenv("CDK_DEFAULT_REGION", os.getenv("AWS_REGION", "us-east-1")),
-    )
+    resolved_env = env
+    if resolved_env is None:
+        account = os.getenv("CDK_DEFAULT_ACCOUNT")
+        region = os.getenv("CDK_DEFAULT_REGION") or os.getenv("AWS_REGION")
+        if account or region:
+            resolved_env = cdk.Environment(account=account, region=region)
 
-    network = NetworkStack(app, f"{config.prefix}-network", config=config, env=env)
-    auth = AuthStack(app, f"{config.prefix}-auth", config=config, env=env)
-    data = DataStack(app, f"{config.prefix}-data", config=config, env=env)
+    network = NetworkStack(app, f"{config.prefix}-network", config=config, env=resolved_env)
+    auth = AuthStack(app, f"{config.prefix}-auth", config=config, env=resolved_env)
+    data = DataStack(app, f"{config.prefix}-data", config=config, env=resolved_env)
 
     agentcore = AgentCoreStack(
         app,
@@ -40,7 +45,7 @@ def build_app(context: dict | None = None) -> cdk.App:
         sessions_table=data.table,
         oidc_discovery_url=auth.oidc_discovery_url,
         allowed_client_ids=[auth.web_client.user_pool_client_id],
-        env=env,
+        env=resolved_env,
     )
 
     if config.enable_alb or config.enable_frontend:
@@ -52,7 +57,7 @@ def build_app(context: dict | None = None) -> cdk.App:
             alb_sg=network.alb_sg,
             sessions_table=data.table,
             agent_runtime_arn=agentcore.runtime.attr_agent_runtime_arn,
-            env=env,
+            env=resolved_env,
         )
 
     cdk.Tags.of(app).add("Project", config.project_name)

@@ -8,9 +8,9 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.agent import AgentRunner, BedrockConverseAgentRunner, MockAgentRunner
+from app.agent import AgentRunner, BedrockConverseAgentRunner
 from app.config import Settings, get_settings
-from app.storage import DynamoDBSessionStore, InMemorySessionStore, SessionStore
+from app.storage import DynamoDBSessionStore, SessionStore
 
 
 class InvocationRequest(BaseModel):
@@ -41,35 +41,30 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or get_settings()
 
-    if store is None:
-        if cfg.dynamodb_table_name and not cfg.local_mock_mode:
-            store = DynamoDBSessionStore(
-                table_name=cfg.dynamodb_table_name,
-                region_name=cfg.aws_region,
-                ttl_days=cfg.session_ttl_days,
-            )
-        else:
-            store = InMemorySessionStore()
-
-    if runner is None:
-        runner = MockAgentRunner() if cfg.local_mock_mode else BedrockConverseAgentRunner(cfg)
+    session_store = store or DynamoDBSessionStore(
+        table_name=cfg.dynamodb_table_name,
+        region_name=cfg.aws_region,
+        ttl_days=cfg.session_ttl_days,
+    )
+    agent_runner = runner or BedrockConverseAgentRunner(cfg)
 
     app = FastAPI(
-        title="AWS Bedrock AgentCore Starter",
-        version="0.1.0",
+        title="AWS Bedrock AgentCore Runtime",
+        version="1.0.0",
         description=(
             "Framework-agnostic FastAPI runtime implementing the "
-            "Bedrock AgentCore HTTP contract."
+            "Amazon Bedrock AgentCore HTTP protocol contract."
         ),
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["*"],
-    )
+    if cfg.cors_allow_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cfg.cors_allow_origins),
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     @app.get("/ping", response_model=PingResponse)
     def ping() -> PingResponse:
@@ -83,20 +78,26 @@ def create_app(
     ) -> InvocationResponse:
         """Required Bedrock AgentCore Runtime invocation endpoint."""
         session_id = (
-            payload.session_id or x_amzn_bedrock_agentcore_runtime_session_id or str(uuid.uuid4())
+            payload.session_id
+            or x_amzn_bedrock_agentcore_runtime_session_id
+            or str(uuid.uuid4())
         )
         user_id = payload.user_id or "anonymous"
 
-        history = store.list_messages(session_id=session_id, limit=cfg.max_history_messages)
+        history = session_store.list_messages(
+            session_id=session_id, limit=cfg.max_history_messages
+        )
         try:
-            answer = runner.run(prompt=payload.prompt, history=history)
+            answer = agent_runner.run(prompt=payload.prompt, history=history)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Agent invocation failed: {exc}") from exc
+            raise HTTPException(
+                status_code=502, detail=f"Agent invocation failed: {exc}"
+            ) from exc
 
-        store.append_message(
+        session_store.append_message(
             session_id=session_id, user_id=user_id, role="user", content=payload.prompt
         )
-        store.append_message(
+        session_store.append_message(
             session_id=session_id, user_id=user_id, role="assistant", content=answer
         )
 
@@ -110,7 +111,9 @@ def create_app(
     @app.get("/sessions/{session_id}")
     def get_session_messages(session_id: str) -> dict[str, Any]:
         """Returns persisted conversation history for a session."""
-        records = store.list_messages(session_id=session_id, limit=cfg.max_history_messages)
+        records = session_store.list_messages(
+            session_id=session_id, limit=cfg.max_history_messages
+        )
         return {
             "session_id": session_id,
             "messages": [
@@ -124,6 +127,3 @@ def create_app(
         }
 
     return app
-
-
-app = create_app()

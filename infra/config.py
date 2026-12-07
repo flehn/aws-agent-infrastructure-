@@ -14,6 +14,16 @@ def _as_bool(value: Any, default: bool) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _as_str_tuple(value: Any, default: tuple[str, ...]) -> tuple[str, ...]:
+    if value is None:
+        return default
+    if isinstance(value, (list, tuple)):
+        parsed = tuple(str(v).strip() for v in value if str(v).strip())
+        return parsed or default
+    parsed = tuple(v.strip() for v in str(value).split(",") if v.strip())
+    return parsed or default
+
+
 @dataclass(frozen=True)
 class PlatformConfig:
     """Centralized, toggleable configuration for all stacks in the template."""
@@ -35,9 +45,13 @@ class PlatformConfig:
     agentcore_network_mode: str = "VPC"  # "VPC" or "PUBLIC"
     bedrock_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
 
-    # Container build override (useful in CI or pre-built ECR pipelines)
-    skip_docker_build: bool = False
+    # Cognito OAuth callback/logout URLs (comma-separated or list in CDK context)
+    auth_callback_urls: tuple[str, ...] = ("https://localhost:5173",)
+    auth_logout_urls: tuple[str, ...] = ("https://localhost:5173",)
+
+    # Optional pre-built ECR image URIs (for CI/CD pipelines building images outside CDK)
     agent_image_uri: str = ""
+    bff_image_uri: str = ""
 
     @property
     def is_prod(self) -> bool:
@@ -84,6 +98,14 @@ class PlatformConfig:
                 scope.node.try_get_context("bedrock_model_id")
                 or "us.anthropic.claude-sonnet-4-20250514-v1:0"
             ),
-            skip_docker_build=_as_bool(scope.node.try_get_context("skip_docker_build"), False),
+            auth_callback_urls=_as_str_tuple(
+                scope.node.try_get_context("auth_callback_urls"),
+                ("https://localhost:5173",),
+            ),
+            auth_logout_urls=_as_str_tuple(
+                scope.node.try_get_context("auth_logout_urls"),
+                ("https://localhost:5173",),
+            ),
             agent_image_uri=str(scope.node.try_get_context("agent_image_uri") or ""),
+            bff_image_uri=str(scope.node.try_get_context("bff_image_uri") or ""),
         )

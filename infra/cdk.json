@@ -21,7 +21,6 @@
     "enable_agentcore_gateway": false,
     "enable_vpc_endpoints": false,
     "agentcore_network_mode": "VPC",
-    "bedrock_model_id": "us.anthropic.claude-sonnet-4-20250514-v1:0",
-    "skip_docker_build": false
+    "bedrock_model_id": "us.anthropic.claude-sonnet-4-20250514-v1:0"
   }
 }

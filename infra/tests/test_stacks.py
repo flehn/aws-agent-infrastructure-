@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import aws_cdk as cdk
 from aws_cdk.assertions import Match, Template
 
 INFRA_DIR = Path(__file__).resolve().parents[1]
@@ -11,11 +12,15 @@ if str(INFRA_DIR) not in sys.path:
 
 from platform_app import build_app  # noqa: E402
 
+TEST_ENV = cdk.Environment(account="123456789012", region="us-east-1")
+TEST_AGENT_IMAGE = "123456789012.dkr.ecr.us-east-1.amazonaws.com/agent:v1"
+TEST_BFF_IMAGE = "123456789012.dkr.ecr.us-east-1.amazonaws.com/bff:v1"
+
 
 def test_full_stack_synthesis_with_all_features_enabled() -> None:
     app = build_app(
         context={
-            "project_name": "demo",
+            "project_name": "platform",
             "environment": "prod",
             "enable_frontend": True,
             "enable_alb": True,
@@ -23,30 +28,40 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
             "enable_agentcore_memory": True,
             "enable_agentcore_gateway": True,
             "enable_vpc_endpoints": True,
-            "skip_docker_build": True,
-        }
+            "agent_image_uri": TEST_AGENT_IMAGE,
+            "bff_image_uri": TEST_BFF_IMAGE,
+            "auth_callback_urls": ["https://app.example.com"],
+            "auth_logout_urls": ["https://app.example.com"],
+        },
+        env=TEST_ENV,
     )
 
     stacks = {stack.stack_name: stack for stack in app.node.children}
-    assert "demo-prod-network" in stacks
-    assert "demo-prod-auth" in stacks
-    assert "demo-prod-data" in stacks
-    assert "demo-prod-agentcore" in stacks
-    assert "demo-prod-edge" in stacks
+    assert "platform-prod-network" in stacks
+    assert "platform-prod-auth" in stacks
+    assert "platform-prod-data" in stacks
+    assert "platform-prod-agentcore" in stacks
+    assert "platform-prod-edge" in stacks
 
-    # NetworkStack: VPC + Gateway & Interface endpoints
-    net_tpl = Template.from_stack(stacks["demo-prod-network"])
+    # NetworkStack: VPC + 2 Gateway + 4 Interface endpoints
+    net_tpl = Template.from_stack(stacks["platform-prod-network"])
     net_tpl.resource_count_is("AWS::EC2::VPC", 1)
     net_tpl.resource_count_is("AWS::EC2::VPCEndpoint", 6)
 
-    # AuthStack: Cognito UserPool + Client + Domain
-    auth_tpl = Template.from_stack(stacks["demo-prod-auth"])
+    # AuthStack: Cognito UserPool + Client + Domain with configured callback URLs
+    auth_tpl = Template.from_stack(stacks["platform-prod-auth"])
     auth_tpl.resource_count_is("AWS::Cognito::UserPool", 1)
-    auth_tpl.resource_count_is("AWS::Cognito::UserPoolClient", 1)
+    auth_tpl.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {
+            "CallbackURLs": ["https://app.example.com"],
+            "LogoutURLs": ["https://app.example.com"],
+        },
+    )
     auth_tpl.resource_count_is("AWS::Cognito::UserPoolDomain", 1)
 
     # DataStack: DynamoDB PAY_PER_REQUEST + PITR + TTL + GSI1
-    data_tpl = Template.from_stack(stacks["demo-prod-data"])
+    data_tpl = Template.from_stack(stacks["platform-prod-data"])
     data_tpl.has_resource_properties(
         "AWS::DynamoDB::Table",
         {
@@ -58,7 +73,7 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
     )
 
     # AgentCoreStack: Runtime (HTTP + VPC + Cognito JWT) + Memory + Gateway
-    ac_tpl = Template.from_stack(stacks["demo-prod-agentcore"])
+    ac_tpl = Template.from_stack(stacks["platform-prod-agentcore"])
     ac_tpl.has_resource_properties(
         "AWS::BedrockAgentCore::Runtime",
         {
@@ -72,14 +87,31 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
     ac_tpl.resource_count_is("AWS::BedrockAgentCore::Memory", 1)
     ac_tpl.resource_count_is("AWS::BedrockAgentCore::Gateway", 1)
 
-    # EdgeStack: ALB + Fargate + WAFv2 + Private S3 + CloudFront OAC
-    edge_tpl = Template.from_stack(stacks["demo-prod-edge"])
+    # EdgeStack: ALB + Fargate BFF (scoped InvokeAgentRuntime) + WAFv2 + S3 + CloudFront OAC
+    edge_tpl = Template.from_stack(stacks["platform-prod-edge"])
     edge_tpl.resource_count_is("AWS::ElasticLoadBalancingV2::LoadBalancer", 1)
     edge_tpl.resource_count_is("AWS::ECS::Service", 1)
     edge_tpl.resource_count_is("AWS::WAFv2::WebACL", 1)
     edge_tpl.resource_count_is("AWS::WAFv2::WebACLAssociation", 1)
     edge_tpl.resource_count_is("AWS::CloudFront::Distribution", 1)
     edge_tpl.resource_count_is("AWS::CloudFront::OriginAccessControl", 1)
+    edge_tpl.has_resource_properties(
+        "AWS::IAM::Policy",
+        {
+            "PolicyDocument": {
+                "Statement": Match.array_with(
+                    [
+                        Match.object_like(
+                            {
+                                "Sid": "InvokeAgentCoreRuntime",
+                                "Action": "bedrock-agentcore:InvokeAgentRuntime",
+                            }
+                        )
+                    ]
+                )
+            }
+        },
+    )
     edge_tpl.has_resource_properties(
         "AWS::S3::Bucket",
         {
@@ -104,8 +136,9 @@ def test_backend_only_mode_omits_edge_stack() -> None:
             "enable_agentcore_memory": False,
             "enable_agentcore_gateway": False,
             "agentcore_network_mode": "PUBLIC",
-            "skip_docker_build": True,
-        }
+            "agent_image_uri": TEST_AGENT_IMAGE,
+        },
+        env=TEST_ENV,
     )
 
     stack_names = {stack.stack_name for stack in app.node.children}

@@ -21,15 +21,8 @@ class AgentRunner(ABC):
         raise NotImplementedError
 
 
-class MockAgentRunner(AgentRunner):
-    """Deterministic local runner for offline development and automated tests."""
-
-    def run(self, prompt: str, history: list[MessageRecord]) -> str:
-        return f"[local-mock] Echo ({len(history)} prior messages): {prompt}"
-
-
 class BedrockConverseAgentRunner(AgentRunner):
-    """Minimal Amazon Bedrock Converse API runner (zero extra framework dependencies)."""
+    """Amazon Bedrock Converse API runner (zero extra framework dependencies)."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings

@@ -1,4 +1,4 @@
-.PHONY: install lint test synth deploy destroy dev-agent frontend-install frontend-build toolkit-setup check
+.PHONY: install lint test synth deploy destroy frontend-install frontend-build toolkit-setup check
 
 PYTHON ?= .venv/bin/python
 PIP ?= .venv/bin/pip
@@ -17,16 +17,13 @@ test:
 	$(PYTEST) backend/tests infra/tests -v
 
 synth:
-	cd infra && ../$(PYTHON) -c "from platform_app import build_app; build_app({'skip_docker_build': True}).synth()"
+	cd infra && ../$(PYTHON) -c "import aws_cdk as cdk; from platform_app import build_app; build_app({'agent_image_uri': '123456789012.dkr.ecr.us-east-1.amazonaws.com/agent:latest', 'bff_image_uri': '123456789012.dkr.ecr.us-east-1.amazonaws.com/bff:latest'}, env=cdk.Environment(account='123456789012', region='us-east-1')).synth()"
 
 deploy:
 	cd infra && npx aws-cdk deploy --all --require-approval broadening
 
 destroy:
 	cd infra && npx aws-cdk destroy --all
-
-dev-agent:
-	cd backend/agent && LOCAL_MOCK_MODE=true ../../.venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8080
 
 frontend-install:
 	cd frontend && npm install

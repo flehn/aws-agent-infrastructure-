@@ -32,10 +32,10 @@ jobs:
       - name: Run Backend & CDK Tests
         run: pytest backend/tests infra/tests -v
 
-      - name: Verify CDK Synth (skip Docker build in CI)
+      - name: Verify CDK Synth
         run: |
           cd infra
-          python -c "from platform_app import build_app; build_app({'skip_docker_build': True}).synth()"
+          python -c "import aws_cdk as cdk; from platform_app import build_app; build_app({'agent_image_uri': '123456789012.dkr.ecr.us-east-1.amazonaws.com/agent:latest', 'bff_image_uri': '123456789012.dkr.ecr.us-east-1.amazonaws.com/bff:latest'}, env=cdk.Environment(account='123456789012', region='us-east-1')).synth()"
 
   frontend:
     name: Frontend Typecheck & Build

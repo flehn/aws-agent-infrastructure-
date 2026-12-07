@@ -37,10 +37,6 @@ class AgentCoreStack(Stack):
         # Container image artifact (ARM64 required by Bedrock AgentCore Runtime)
         if config.agent_image_uri:
             container_uri = config.agent_image_uri
-        elif config.skip_docker_build:
-            container_uri = (
-                f"{self.account}.dkr.ecr.{self.region}.amazonaws.com/{config.prefix}-agent:latest"
-            )
         else:
             self.agent_image = ecr_assets.DockerImageAsset(
                 self,
@@ -153,7 +149,6 @@ class AgentCoreStack(Stack):
                 "BEDROCK_MODEL_ID": config.bedrock_model_id,
                 "DYNAMODB_TABLE_NAME": sessions_table.table_name,
                 "ENVIRONMENT": config.environment,
-                "LOCAL_MOCK_MODE": "false",
             },
         )
 

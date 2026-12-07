@@ -1,5 +1,11 @@
-import { FormEvent, useState } from "react";
-import { buildHostedUiLoginUrl, getStoredAccessToken, isCognitoConfigured } from "./lib/auth";
+import { FormEvent, useEffect, useState } from "react";
+import {
+  getStoredAccessToken,
+  handleOAuthCallback,
+  isCognitoConfigured,
+  startCognitoLogin,
+  startCognitoLogout,
+} from "./lib/auth";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -12,10 +18,21 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+  const [accessToken, setAccessToken] = useState<string | null>(() => getStoredAccessToken());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loginUrl = buildHostedUiLoginUrl();
+  const cognitoReady = isCognitoConfigured();
+
+  useEffect(() => {
+    handleOAuthCallback()
+      .then((token) => {
+        if (token) setAccessToken(token);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Authentication callback failed");
+      });
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -31,9 +48,8 @@ export function App() {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      const token = getStoredAccessToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
       }
 
       const res = await fetch(`${API_BASE}/invocations`, {
@@ -64,15 +80,25 @@ export function App() {
       <header className="header">
         <div>
           <h1>AWS Bedrock AgentCore</h1>
-          <p className="subtitle">Scalable full-stack starter (CDK Python + Cognito + DynamoDB + CloudFront/ALB)</p>
+          <p className="subtitle">Cognito PKCE Auth · CloudFront/ALB Edge · AgentCore Runtime · DynamoDB</p>
         </div>
         <div className="actions">
-          {isCognitoConfigured() && loginUrl ? (
-            <a className="button secondary" href={loginUrl}>
-              Sign in with Cognito
-            </a>
+          {cognitoReady ? (
+            accessToken ? (
+              <button type="button" className="button secondary" onClick={startCognitoLogout}>
+                Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void startCognitoLogin()}
+              >
+                Sign in with Cognito
+              </button>
+            )
           ) : (
-            <span className="badge">Local Dev Mode</span>
+            <span className="badge">Configure VITE_COGNITO_*</span>
           )}
           <button
             type="button"
@@ -91,7 +117,7 @@ export function App() {
       <main className="chat">
         {messages.length === 0 ? (
           <div className="empty">
-            Send a prompt to invoke your Bedrock AgentCore runtime at <code>{API_BASE}/invocations</code>.
+            Send a prompt to invoke <code>{API_BASE}/invocations</code>.
           </div>
         ) : (
           messages.map((msg, idx) => (

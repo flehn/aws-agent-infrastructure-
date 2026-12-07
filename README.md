@@ -48,8 +48,9 @@ See [`docs/architecture.md`](./docs/architecture.md) for the full system design,
 │   ├── agent/                    # Framework-agnostic FastAPI AgentCore container (ARM64)
 │   │   ├── Dockerfile            # Port 8080, non-root user, /ping healthcheck
 │   │   └── app/                  # /ping, /invocations, Bedrock Converse + DynamoDB store
-│   └── tests/                    # FastAPI contract unit tests
-├── frontend/                     # Optional React + TypeScript + Vite starter SPA
+│   ├── bff/                      # Optional ALB Edge BFF forwarding to InvokeAgentRuntime
+│   └── tests/                    # FastAPI contract & BFF unit tests
+├── frontend/                     # Optional React + TypeScript + Vite SPA (Cognito PKCE)
 ├── scripts/
 │   └── setup-aws-toolkit.sh      # Installs recommended AWS Agent Toolkit skills
 ├── docs/
@@ -71,13 +72,13 @@ Customize the deployed footprint per project or environment in [`infra/cdk.json`
 | Flag | Default (`dev`) | Description |
 | --- | --- | --- |
 | `enable_frontend` | `true` | Provision private S3 bucket + CloudFront distribution with OAC & security headers |
-| `enable_alb` | `true` | Provision internet-facing ALB + ARM64 ECS Fargate BFF/proxy service |
+| `enable_alb` | `true` | Provision internet-facing ALB + ARM64 ECS Fargate BFF service invoking AgentCore |
 | `enable_waf` | `true` | Attach AWS WAFv2 Regional WebACL (Common + KnownBadInputs + IP rate limit) to ALB |
 | `enable_agentcore_memory` | `true` | Provision managed Amazon Bedrock AgentCore Memory |
 | `enable_agentcore_gateway` | `false` | Provision Amazon Bedrock AgentCore MCP Gateway with Cognito JWT auth |
 | `enable_vpc_endpoints` | `false` (`true` in `prod`) | Provision Interface VPC Endpoints (Bedrock Runtime, ECR, CloudWatch Logs) |
 | `agentcore_network_mode` | `"VPC"` | `"VPC"` (private subnets) or `"PUBLIC"` |
-| `skip_docker_build` | `false` | Skip local Docker builds during CI synth (or pass `agent_image_uri=<ecr-uri>`) |
+| `agent_image_uri` / `bff_image_uri` | `""` | Optional pre-built ECR image URIs (otherwise CDK builds ARM64 Docker assets) |
 
 **Example — Headless backend-only deployment (no frontend, no ALB):**
 ```bash
@@ -98,31 +99,21 @@ Click **"Use this template"** on GitHub (or clone this repo), then copy the exam
 cp .env.example .env
 ```
 
-### 2. Install Local Dependencies & Verify
+### 2. Install Dependencies & Verify
 ```bash
 make install
 make frontend-install
 make check
 ```
 
-### 3. Run Locally (No AWS Account Required)
-Start the FastAPI agent in local mock mode (`http://localhost:8080`):
-```bash
-make dev-agent
-```
-In a second terminal, start the React frontend (`http://localhost:5173`, proxies `/api/*` -> `:8080`):
-```bash
-cd frontend && npm run dev
-```
-
-### 4. Connect the Agent Toolkit for AWS (MCP Server & Skills)
+### 3. Connect the Agent Toolkit for AWS (MCP Server & Skills)
 Install the recommended AWS Agent Skills:
 ```bash
 make toolkit-setup
 ```
 Your AI coding assistant automatically picks up the AWS MCP Server from `.mcp.json`, `.vscode/mcp.json`, or `.kiro/settings/mcp.json`. See [`docs/aws-mcp-and-skills.md`](./docs/aws-mcp-and-skills.md) for OAuth vs. SigV4 authentication details.
 
-### 5. Deploy to AWS
+### 4. Deploy to AWS
 Ensure AWS credentials are configured (`aws login` or SSO) and CDK is bootstrapped once per account/region:
 ```bash
 cd infra
