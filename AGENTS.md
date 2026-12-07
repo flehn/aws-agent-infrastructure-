@@ -14,7 +14,7 @@ This repository is a scalable AWS system design template centered on **Amazon Be
 Based on the official [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) rules (`rules/aws-agent-rules.md`):
 
 - Where these AWS rules conflict with project-specific instructions above, the project's instructions take precedence.
-- **Prefer the AWS MCP Server** for AWS interactions (configured in `.mcp.json`, `.vscode/mcp.json`, and `.kiro/settings/mcp.json`) — it provides sandboxed execution, observability, and audit logging. If unavailable, fall back to the AWS CLI.
+- **Prefer the AWS MCP Server** for AWS interactions (configured in `.mcp.json` and `.vscode/mcp.json`) — it provides sandboxed execution, observability, and audit logging. If unavailable, fall back to the AWS CLI.
 - **Discover and load AWS Skills first**: For any AWS task or question — building, configuring, migrating, debugging, writing SDK code, or authoring CDK stacks — first call `aws___search_documentation` with topic `agent_skills` and load the matching skill with `aws___retrieve_skill` (or use locally installed skills from `scripts/setup-aws-toolkit.sh`). Do this even when you think you know the answer, because skills carry current service behavior.
 - **Verify against documentation**: When uncertain about specific AWS details (API parameters, permissions, limits, CloudFormation properties), verify via AWS MCP Server documentation search rather than guessing.
 - **Infrastructure as Code & Well-Architected**: Prefer AWS CDK over direct CLI mutations and follow AWS Well-Architected Framework pillars (Operational Excellence, Security, Reliability, Performance Efficiency, Cost Optimization, Sustainability).

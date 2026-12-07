@@ -32,7 +32,7 @@ done
 
 echo ""
 echo "==> Done! Next steps:"
-echo "  1. Configure AWS MCP Server (already pre-wired in .mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json)."
+echo "  1. Configure AWS MCP Server (already pre-wired in .mcp.json and .vscode/mcp.json)."
 echo "  2. For OAuth auth, ensure your IAM principal has arn:aws:iam::aws:policy/AWSMCPSignInOAuthAccessPolicy."
 echo "  3. For SigV4 auth (multi-account / read-only mode), run: aws login"
 echo "  4. Optional AWS CLI interactive setup wizard: aws configure agent-toolkit"

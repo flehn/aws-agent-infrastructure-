@@ -6,9 +6,8 @@ This repository is pre-wired for the official **[Agent Toolkit for AWS](https://
 
 | Client | Config File in Repo | Auth Mode |
 | --- | --- | --- |
-| Claude Code / Copilot CLI / Generic MCP | [`.mcp.json`](../.mcp.json) | OAuth (`https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize`) |
+| Claude Code / Copilot CLI / Cursor / Generic MCP | [`.mcp.json`](../.mcp.json) | OAuth (`https://aws-mcp.us-east-1.api.aws/mcp?oauth=initialize`) |
 | Visual Studio Code | [`.vscode/mcp.json`](../.vscode/mcp.json) | OAuth (`servers` key) |
-| Kiro IDE / Kiro CLI | [`.kiro/settings/mcp.json`](../.kiro/settings/mcp.json) | SigV4 via `uvx mcp-proxy-for-aws-cli@latest` |
 
 ### Choosing OAuth vs. SigV4
 
@@ -22,7 +21,7 @@ This repository is pre-wired for the official **[Agent Toolkit for AWS](https://
     ```
   - Change `us-east-1` in the URL if you prefer another supported region (`us-west-2`, `eu-central-1`, `eu-west-1`, `eu-west-2`, `ap-southeast-1`, `ap-southeast-2`, `ap-northeast-1`).
 
-- **Option B — SigV4 (Advanced, default in `.kiro/settings/mcp.json`)**:
+- **Option B — SigV4 (Advanced, via `mcp-proxy-for-aws-cli`)**:
   - Best for multi-account profile switching, read-only mode, or organizations restricting OAuth sign-in.
   - Prerequisites: AWS CLI `>= 2.32.0` and `uv`.
   - Authenticate with `aws login` (or `aws sso login --profile <name>`).
