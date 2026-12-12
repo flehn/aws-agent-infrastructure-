@@ -7,7 +7,7 @@ from constructs import Construct
 
 
 class AuthStack(Stack):
-    """Amazon Cognito User Pool + OAuth 2.0 Client for Frontend and AgentCore JWT auth."""
+    """Amazon Cognito User Pool and OAuth 2.0 Client for Frontend and AgentCore JWT auth."""
 
     def __init__(
         self,
@@ -23,7 +23,7 @@ class AuthStack(Stack):
             self,
             "UserPool",
             user_pool_name=f"{config.prefix}-users",
-            self_sign_up_enabled=not config.is_prod,
+            self_sign_up_enabled=True,
             sign_in_aliases=cognito.SignInAliases(email=True),
             auto_verify=cognito.AutoVerifiedAttrs(email=True),
             standard_attributes=cognito.StandardAttributes(
@@ -37,7 +37,7 @@ class AuthStack(Stack):
                 require_symbols=True,
                 temp_password_validity=Duration.days(3),
             ),
-            mfa=cognito.Mfa.OPTIONAL if not config.is_prod else cognito.Mfa.REQUIRED,
+            mfa=cognito.Mfa.OPTIONAL,
             mfa_second_factor=cognito.MfaSecondFactor(sms=False, otp=True),
             account_recovery=cognito.AccountRecovery.EMAIL_ONLY,
             deletion_protection=config.is_prod,
@@ -76,6 +76,12 @@ class AuthStack(Stack):
             f"https://cognito-idp.{self.region}.amazonaws.com/"
             f"{self.user_pool.user_pool_id}/.well-known/openid-configuration"
         )
+
+        # Keep cross-stack exports stable regardless of whether AgentCoreStack uses
+        # CustomJWT (headless mode) or IAM SigV4 (behind the Edge BFF), preventing
+        # CloudFormation "Cannot delete export ... as it is in use" rollbacks.
+        self.export_value(self.user_pool.user_pool_id)
+        self.export_value(self.web_client.user_pool_client_id)
 
         CfnOutput(self, "UserPoolId", value=self.user_pool.user_pool_id)
         CfnOutput(self, "WebClientId", value=self.web_client.user_pool_client_id)

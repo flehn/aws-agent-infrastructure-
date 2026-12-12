@@ -33,6 +33,8 @@ class EdgeStack(Stack):
         alb_sg: ec2.ISecurityGroup,
         sessions_table: dynamodb.ITable,
         agent_runtime_arn: str,
+        cognito_user_pool_id: str = "",
+        cognito_client_id: str = "",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -49,6 +51,8 @@ class EdgeStack(Stack):
                 alb_sg=alb_sg,
                 sessions_table=sessions_table,
                 agent_runtime_arn=agent_runtime_arn,
+                cognito_user_pool_id=cognito_user_pool_id,
+                cognito_client_id=cognito_client_id,
             )
 
         if config.enable_frontend:
@@ -62,6 +66,8 @@ class EdgeStack(Stack):
         alb_sg: ec2.ISecurityGroup,
         sessions_table: dynamodb.ITable,
         agent_runtime_arn: str,
+        cognito_user_pool_id: str = "",
+        cognito_client_id: str = "",
     ) -> None:
         self.alb = elbv2.ApplicationLoadBalancer(
             self,
@@ -126,6 +132,8 @@ class EdgeStack(Stack):
                 "AGENT_RUNTIME_ARN": agent_runtime_arn,
                 "DYNAMODB_TABLE_NAME": sessions_table.table_name,
                 "REQUIRE_AUTH_HEADER": "true",
+                "COGNITO_USER_POOL_ID": cognito_user_pool_id,
+                "COGNITO_CLIENT_ID": cognito_client_id,
                 "ENVIRONMENT": config.environment,
             },
         )
@@ -295,6 +303,7 @@ class EdgeStack(Stack):
         )
 
         CfnOutput(self, "FrontendBucketName", value=self.site_bucket.bucket_name)
+        CfnOutput(self, "FrontendDistributionId", value=self.distribution.distribution_id)
         CfnOutput(
             self, "CloudFrontUrl", value=f"https://{self.distribution.distribution_domain_name}"
         )

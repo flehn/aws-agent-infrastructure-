@@ -1,10 +1,14 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
+  expireSession,
   getStoredAccessToken,
   handleOAuthCallback,
   isCognitoConfigured,
+  scheduleTokenExpiration,
   startCognitoLogin,
   startCognitoLogout,
+  startCognitoSignup,
+  subscribeSessionExpired,
 } from "./lib/auth";
 
 interface ChatMessage {
@@ -25,9 +29,26 @@ export function App() {
   const cognitoReady = isCognitoConfigured();
 
   useEffect(() => {
+    return subscribeSessionExpired((reason) => {
+      setAccessToken(null);
+      setLoading(false);
+      setError(reason);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    return scheduleTokenExpiration(accessToken, () => {
+      expireSession("Your session has expired. Please sign in again.");
+    });
+  }, [accessToken]);
+
+  useEffect(() => {
     handleOAuthCallback()
       .then((token) => {
-        if (token) setAccessToken(token);
+        const activeToken = token ?? getStoredAccessToken();
+        setAccessToken(activeToken);
+        if (activeToken) setError(null);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : "Authentication callback failed");
@@ -61,6 +82,12 @@ export function App() {
         }),
       });
 
+      if (res.status === 401) {
+        const expiredMessage = "Your session has expired. Please sign in again.";
+        expireSession(expiredMessage);
+        throw new Error(expiredMessage);
+      }
+
       if (!res.ok) {
         throw new Error(`Request failed (${res.status}): ${await res.text()}`);
       }
@@ -89,13 +116,22 @@ export function App() {
                 Sign out
               </button>
             ) : (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => void startCognitoLogin()}
-              >
-                Sign in with Cognito
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => void startCognitoSignup()}
+                >
+                  Sign up
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => void startCognitoLogin()}
+                >
+                  Sign in with Cognito
+                </button>
+              </>
             )
           ) : (
             <span className="badge">Configure VITE_COGNITO_*</span>

@@ -48,9 +48,16 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
     net_tpl.resource_count_is("AWS::EC2::VPC", 1)
     net_tpl.resource_count_is("AWS::EC2::VPCEndpoint", 6)
 
-    # AuthStack: Cognito UserPool + Client + Domain with configured callback URLs
+    # AuthStack: Cognito UserPool (self-signup + optional MFA) + Client + Domain
     auth_tpl = Template.from_stack(stacks["platform-prod-auth"])
     auth_tpl.resource_count_is("AWS::Cognito::UserPool", 1)
+    auth_tpl.has_resource_properties(
+        "AWS::Cognito::UserPool",
+        {
+            "AdminCreateUserConfig": {"AllowAdminCreateUserOnly": False},
+            "MfaConfiguration": "OPTIONAL",
+        },
+    )
     auth_tpl.has_resource_properties(
         "AWS::Cognito::UserPoolClient",
         {
@@ -87,7 +94,7 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
     ac_tpl.resource_count_is("AWS::BedrockAgentCore::Memory", 1)
     ac_tpl.resource_count_is("AWS::BedrockAgentCore::Gateway", 1)
 
-    # EdgeStack: ALB + Fargate BFF (scoped InvokeAgentRuntime) + WAFv2 + S3 + CloudFront OAC
+    # EdgeStack: ALB + Fargate BFF (InvokeAgentRuntime + Cognito env) + WAFv2 + S3 + CloudFront
     edge_tpl = Template.from_stack(stacks["platform-prod-edge"])
     edge_tpl.resource_count_is("AWS::ElasticLoadBalancingV2::LoadBalancer", 1)
     edge_tpl.resource_count_is("AWS::ECS::Service", 1)
@@ -95,6 +102,26 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
     edge_tpl.resource_count_is("AWS::WAFv2::WebACLAssociation", 1)
     edge_tpl.resource_count_is("AWS::CloudFront::Distribution", 1)
     edge_tpl.resource_count_is("AWS::CloudFront::OriginAccessControl", 1)
+    edge_tpl.has_output("FrontendDistributionId", {})
+    edge_tpl.has_resource_properties(
+        "AWS::ECS::TaskDefinition",
+        {
+            "ContainerDefinitions": Match.array_with(
+                [
+                    Match.object_like(
+                        {
+                            "Environment": Match.array_with(
+                                [
+                                    Match.object_like({"Name": "COGNITO_USER_POOL_ID"}),
+                                    Match.object_like({"Name": "COGNITO_CLIENT_ID"}),
+                                ]
+                            )
+                        }
+                    )
+                ]
+            )
+        },
+    )
     edge_tpl.has_resource_properties(
         "AWS::IAM::Policy",
         {

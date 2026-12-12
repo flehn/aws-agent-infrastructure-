@@ -57,6 +57,8 @@ def build_app(
             alb_sg=network.alb_sg,
             sessions_table=data.table,
             agent_runtime_arn=agentcore.runtime.attr_agent_runtime_arn,
+            cognito_user_pool_id=auth.user_pool.user_pool_id,
+            cognito_client_id=auth.web_client.user_pool_client_id,
             env=resolved_env,
         )
 

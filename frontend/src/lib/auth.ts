@@ -12,6 +12,12 @@ export interface AuthConfig {
 
 const TOKEN_KEY = "agentcore_access_token";
 const PKCE_VERIFIER_KEY = "agentcore_pkce_verifier";
+const DEFAULT_EXPIRY_SKEW_SECONDS = 30;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type SessionExpiredListener = (reason: string) => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+let sessionExpiryNotified = false;
 
 export function getAuthConfig(): AuthConfig {
   return {
@@ -27,13 +33,111 @@ export function isCognitoConfigured(): boolean {
   return Boolean(cfg.userPoolId && cfg.clientId && cfg.domain);
 }
 
+function parseJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const json = atob(padded);
+    const parsed: unknown = JSON.parse(json);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getTokenExpirationMs(token: string | null): number | null {
+  if (!token) return null;
+  const payload = parseJwtPayload(token);
+  const exp = payload?.exp;
+  if (typeof exp === "number" && Number.isFinite(exp)) {
+    return exp * 1000;
+  }
+  return null;
+}
+
+export function isTokenExpired(
+  token: string | null,
+  skewSeconds = DEFAULT_EXPIRY_SKEW_SECONDS
+): boolean {
+  if (!token) return true;
+  const expMs = getTokenExpirationMs(token);
+  if (expMs === null) return false;
+  return Date.now() >= expMs - skewSeconds * 1000;
+}
+
 export function getStoredAccessToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY);
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (!token) return null;
+  if (isTokenExpired(token)) {
+    clearSession();
+    return null;
+  }
+  return token;
 }
 
 export function clearSession(): void {
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+}
+
+export function subscribeSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+export function expireSession(
+  reason = "Your session has expired. Please sign in again."
+): void {
+  const hadToken = Boolean(sessionStorage.getItem(TOKEN_KEY));
+  clearSession();
+  if (!hadToken && sessionExpiryNotified) return;
+  sessionExpiryNotified = true;
+  sessionExpiredListeners.forEach((listener) => listener(reason));
+}
+
+export function scheduleTokenExpiration(
+  token: string | null,
+  onExpire: () => void,
+  skewSeconds = DEFAULT_EXPIRY_SKEW_SECONDS
+): () => void {
+  if (!token) return () => {};
+  const expMs = getTokenExpirationMs(token);
+  if (expMs === null) return () => {};
+
+  let fired = false;
+  const triggerIfExpired = () => {
+    if (fired) return;
+    if (isTokenExpired(token, skewSeconds)) {
+      fired = true;
+      onExpire();
+    }
+  };
+
+  const delayMs = expMs - Date.now() - skewSeconds * 1000;
+  if (delayMs <= 0) {
+    fired = true;
+    onExpire();
+    return () => {};
+  }
+
+  const timer = window.setTimeout(triggerIfExpired, Math.min(delayMs, MAX_TIMEOUT_MS));
+  const onVisibilityOrFocus = () => {
+    if (document.visibilityState === "visible") {
+      triggerIfExpired();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibilityOrFocus);
+  window.addEventListener("focus", onVisibilityOrFocus);
+
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+    window.removeEventListener("focus", onVisibilityOrFocus);
+  };
 }
 
 function base64UrlEncode(buffer: Uint8Array): string {
@@ -53,7 +157,7 @@ async function createPkcePair(): Promise<{ verifier: string; challenge: string }
   return { verifier, challenge };
 }
 
-export async function startCognitoLogin(): Promise<void> {
+async function startCognitoFlow(path: "oauth2/authorize" | "signup"): Promise<void> {
   const cfg = getAuthConfig();
   if (!isCognitoConfigured()) {
     throw new Error("Cognito environment variables are not configured.");
@@ -72,8 +176,16 @@ export async function startCognitoLogin(): Promise<void> {
   });
 
   window.location.assign(
-    `https://${cfg.domain}.auth.${cfg.region}.amazoncognito.com/oauth2/authorize?${params.toString()}`
+    `https://${cfg.domain}.auth.${cfg.region}.amazoncognito.com/${path}?${params.toString()}`
   );
+}
+
+export async function startCognitoLogin(): Promise<void> {
+  await startCognitoFlow("oauth2/authorize");
+}
+
+export async function startCognitoSignup(): Promise<void> {
+  await startCognitoFlow("signup");
 }
 
 export async function handleOAuthCallback(): Promise<string | null> {
@@ -113,6 +225,7 @@ export async function handleOAuthCallback(): Promise<string | null> {
   const tokens = (await res.json()) as { access_token: string };
   sessionStorage.setItem(TOKEN_KEY, tokens.access_token);
   sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+  sessionExpiryNotified = false;
 
   // Strip ?code=... from browser URL after exchanging
   window.history.replaceState({}, document.title, window.location.pathname);

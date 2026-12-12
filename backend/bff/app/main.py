@@ -2,13 +2,21 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+
+_APP_DIR = str(Path(__file__).resolve().parent)
+if _APP_DIR not in sys.path:
+    sys.path.insert(0, _APP_DIR)
+
+from auth import CognitoJwtVerifier  # noqa: E402
 
 
 class AgentCoreClient(Protocol):
@@ -40,6 +48,9 @@ def create_app(
     aws_region: str | None = None,
     agent_runtime_arn: str | None = None,
     require_auth: bool | None = None,
+    cognito_user_pool_id: str | None = None,
+    cognito_client_id: str | None = None,
+    jwt_verifier: CognitoJwtVerifier | None = None,
     agentcore_client: AgentCoreClient | None = None,
 ) -> FastAPI:
     region = aws_region or os.getenv("AWS_REGION", "us-east-1")
@@ -53,9 +64,26 @@ def create_app(
         if require_auth is not None
         else os.getenv("REQUIRE_AUTH_HEADER", "true").lower() == "true"
     )
+    user_pool_id = (
+        cognito_user_pool_id
+        if cognito_user_pool_id is not None
+        else os.getenv("COGNITO_USER_POOL_ID", "")
+    )
+    client_id = (
+        cognito_client_id
+        if cognito_client_id is not None
+        else os.getenv("COGNITO_CLIENT_ID", "")
+    )
 
     if not runtime_arn:
         raise ValueError("AGENT_RUNTIME_ARN must be configured for the Edge BFF service.")
+
+    verifier = jwt_verifier or CognitoJwtVerifier(
+        region=region,
+        user_pool_id=user_pool_id,
+        client_id=client_id,
+        enforce_auth=enforce_auth,
+    )
 
     client: AgentCoreClient = agentcore_client or boto3.client(
         "bedrock-agentcore", region_name=region
@@ -80,15 +108,15 @@ def create_app(
         payload: BffInvocationRequest,
         authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        if enforce_auth and (not authorization or not authorization.startswith("Bearer ")):
-            raise HTTPException(status_code=401, detail="Missing Bearer access token.")
+        user = verifier.authenticate(authorization)
 
         session_id = payload.session_id or str(uuid.uuid4())
+        metadata = {**payload.metadata, "user_id": user.user_id}
         body = json.dumps(
             {
                 "prompt": payload.prompt,
                 "session_id": session_id,
-                "metadata": payload.metadata,
+                "metadata": metadata,
             }
         ).encode("utf-8")
 
