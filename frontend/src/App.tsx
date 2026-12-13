@@ -1,20 +1,50 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AuthMode, AuthView } from "./components/AuthView";
 import {
+  clearSession,
   expireSession,
+  getAuthConfig,
   getStoredAccessToken,
   handleOAuthCallback,
   isCognitoConfigured,
+  isDirectCognitoConfigured,
   scheduleTokenExpiration,
-  startCognitoLogin,
-  startCognitoLogout,
-  startCognitoSignup,
   subscribeSessionExpired,
 } from "./lib/auth";
+import { cognitoGlobalSignOut } from "./lib/cognitoIdp";
 
 interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+}
+
+type AppView = "workspace" | AuthMode;
+
+function resolveViewFromLocation(): AppView {
+  const path = window.location.pathname.replace(/\/+$/, "").toLowerCase();
+  const hash = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  const queryPage = new URLSearchParams(window.location.search).get("page")?.toLowerCase() ?? "";
+  if (path === "/login" || hash === "login" || queryPage === "login") return "login";
+  if (
+    path === "/register" ||
+    path === "/signup" ||
+    hash === "register" ||
+    hash === "signup" ||
+    queryPage === "register"
+  ) {
+    return "register";
+  }
+  if (
+    path === "/forgot-password" ||
+    path === "/forgot_password" ||
+    hash === "forgot-password" ||
+    hash === "forgot_password" ||
+    queryPage === "forgot_password"
+  ) {
+    return "forgot_password";
+  }
+  return "workspace";
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -26,6 +56,30 @@ const STARTER_PROMPTS = [
 ];
 
 export function App() {
+  const [view, setViewState] = useState<AppView>(() => resolveViewFromLocation());
+  const setView = useCallback((next: AppView) => {
+    setViewState(next);
+    const hashSegment = next === "forgot_password" ? "forgot-password" : next;
+    const targetHash = next === "workspace" ? "" : `#/${hashSegment}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}${targetHash}`
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const onRouteChange = () => setViewState(resolveViewFromLocation());
+    window.addEventListener("hashchange", onRouteChange);
+    window.addEventListener("popstate", onRouteChange);
+    return () => {
+      window.removeEventListener("hashchange", onRouteChange);
+      window.removeEventListener("popstate", onRouteChange);
+    };
+  }, []);
+
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -36,7 +90,7 @@ export function App() {
 
   const promptInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const cognitoReady = isCognitoConfigured();
+  const cognitoReady = isCognitoConfigured() || isDirectCognitoConfigured();
 
   useEffect(() => {
     return subscribeSessionExpired((reason) => {
@@ -96,6 +150,23 @@ export function App() {
     setTimeout(() => promptInputRef.current?.focus(), 40);
   }
 
+  function handleAuthenticated(token: string) {
+    setAccessToken(token);
+    setError(null);
+    setView("workspace");
+  }
+
+  function handleSignOut() {
+    const tokenToRevoke = accessToken;
+    clearSession();
+    setAccessToken(null);
+    setMessages([]);
+    setSessionId(crypto.randomUUID());
+    setError(null);
+    void cognitoGlobalSignOut(getAuthConfig(), tokenToRevoke);
+    setView("login");
+  }
+
   async function submitPrompt(rawPrompt: string) {
     const trimmed = rawPrompt.trim();
     if (!trimmed || loading) return;
@@ -153,6 +224,19 @@ export function App() {
     await submitPrompt(prompt);
   }
 
+  if (view === "login" || view === "register" || view === "forgot_password") {
+    return (
+      <AuthView
+        mode={view}
+        brandName="AgentCore"
+        brandSubtitle="AWS Bedrock · Cognito Auth"
+        onModeChange={(nextMode) => setView(nextMode)}
+        onAuthenticated={handleAuthenticated}
+        onBack={() => setView("workspace")}
+      />
+    );
+  }
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -176,31 +260,29 @@ export function App() {
         </div>
 
         <div className="topbar-actions">
-          {cognitoReady ? (
-            accessToken ? (
-              <button type="button" className="button secondary" onClick={startCognitoLogout}>
-                Sign out
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => void startCognitoSignup()}
-                >
-                  Sign up
-                </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={() => void startCognitoLogin()}
-                >
-                  Sign in with Cognito
-                </button>
-              </>
-            )
+          {accessToken ? (
+            <button type="button" className="button secondary" onClick={handleSignOut}>
+              Sign out
+            </button>
           ) : (
-            <span className="status-tag">Configure VITE_COGNITO_*</span>
+            <>
+              <button
+                id="btn-open-register"
+                type="button"
+                className="button secondary"
+                onClick={() => setView("register")}
+              >
+                Register
+              </button>
+              <button
+                id="btn-open-login"
+                type="button"
+                className="button primary"
+                onClick={() => setView("login")}
+              >
+                Sign in
+              </button>
+            </>
           )}
 
           <button type="button" className="button secondary" onClick={handleNewSession}>
