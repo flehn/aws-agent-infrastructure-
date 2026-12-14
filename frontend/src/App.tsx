@@ -87,10 +87,20 @@ export function App() {
   const [accessToken, setAccessToken] = useState<string | null>(() => getStoredAccessToken());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const promptInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const cognitoReady = isCognitoConfigured() || isDirectCognitoConfigured();
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileDrawerOpen]);
 
   useEffect(() => {
     return subscribeSessionExpired((reason) => {
@@ -240,22 +250,40 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand-block">
-          <div className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
-              <rect x="4" y="4" width="16" height="16" rx="1" stroke="currentColor" strokeWidth="1.5" />
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Open workspace menu"
+            aria-expanded={mobileDrawerOpen}
+            onClick={() => setMobileDrawerOpen(true)}
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
               <path
-                d="M9 15L15 9M15 9H10.5M15 9V13.5"
+                d="M3 5.5H17M3 10H17M3 14.5H17"
                 stroke="currentColor"
                 strokeWidth="1.5"
                 strokeLinecap="round"
-                strokeLinejoin="round"
               />
             </svg>
-          </div>
-          <div>
-            <h1>AgentCore</h1>
-            <p className="subtitle">AWS Bedrock · Cognito PKCE · Edge BFF</p>
+          </button>
+          <div className="brand-block">
+            <div className="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                <rect x="4" y="4" width="16" height="16" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <path
+                  d="M9 15L15 9M15 9H10.5M15 9V13.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div>
+              <h1>AgentCore</h1>
+              <p className="subtitle">AWS Bedrock · Cognito PKCE · Edge BFF</p>
+            </div>
           </div>
         </div>
 
@@ -269,7 +297,7 @@ export function App() {
               <button
                 id="btn-open-register"
                 type="button"
-                className="button secondary"
+                className="button secondary hide-mobile-xs"
                 onClick={() => setView("register")}
               >
                 Register
@@ -286,7 +314,8 @@ export function App() {
           )}
 
           <button type="button" className="button secondary" onClick={handleNewSession}>
-            New Session
+            <span className="label-desktop">New Session</span>
+            <span className="label-mobile">New</span>
           </button>
         </div>
       </header>
@@ -306,7 +335,52 @@ export function App() {
       )}
 
       <main className="workspace">
-        <aside className="sidebar" aria-label="Session overview and search">
+        {mobileDrawerOpen && (
+          <div
+            className="mobile-drawer-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+        )}
+        <aside
+          className={mobileDrawerOpen ? "sidebar is-open" : "sidebar"}
+          aria-label="Session overview and search"
+        >
+          <div className="mobile-drawer-head">
+            <span className="mobile-drawer-title">Workspace</span>
+            <button
+              type="button"
+              className="mobile-drawer-close"
+              aria-label="Close workspace menu"
+              onClick={() => setMobileDrawerOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+          {!accessToken && (
+            <div className="mobile-drawer-auth">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setView("login");
+                }}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setView("register");
+                }}
+              >
+                Register
+              </button>
+            </div>
+          )}
           <div className="sidebar-section">
             <h2 className="sidebar-kicker">Search</h2>
             <div className="search-line-wrap">
