@@ -56,6 +56,9 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
         {
             "AdminCreateUserConfig": {"AllowAdminCreateUserOnly": False},
             "MfaConfiguration": "OPTIONAL",
+            "UserAttributeUpdateSettings": {
+                "AttributesRequireVerificationBeforeUpdate": ["email"],
+            },
         },
     )
     auth_tpl.has_resource_properties(
@@ -63,6 +66,7 @@ def test_full_stack_synthesis_with_all_features_enabled() -> None:
         {
             "CallbackURLs": ["https://app.example.com"],
             "LogoutURLs": ["https://app.example.com"],
+            "AllowedOAuthScopes": Match.array_with(["aws.cognito.signin.user.admin"]),
         },
     )
     auth_tpl.resource_count_is("AWS::Cognito::UserPoolDomain", 1)

@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AuthMode, AuthView } from "./components/AuthView";
+import { ProfilePage } from "./components/ProfilePage";
 import {
   clearSession,
   expireSession,
@@ -19,7 +20,7 @@ interface ChatMessage {
   content: string;
 }
 
-type AppView = "workspace" | AuthMode;
+type AppView = "workspace" | "profile" | AuthMode;
 
 function resolveViewFromLocation(): AppView {
   const path = window.location.pathname.replace(/\/+$/, "").toLowerCase();
@@ -43,6 +44,9 @@ function resolveViewFromLocation(): AppView {
     queryPage === "forgot_password"
   ) {
     return "forgot_password";
+  }
+  if (path === "/profile" || hash === "profile" || queryPage === "profile") {
+    return "profile";
   }
   return "workspace";
 }
@@ -166,14 +170,23 @@ export function App() {
     setView("workspace");
   }
 
-  function handleSignOut() {
-    const tokenToRevoke = accessToken;
+  function resetLocalSessionState() {
     clearSession();
     setAccessToken(null);
     setMessages([]);
     setSessionId(crypto.randomUUID());
     setError(null);
+  }
+
+  function handleSignOut() {
+    const tokenToRevoke = accessToken;
+    resetLocalSessionState();
     void cognitoGlobalSignOut(getAuthConfig(), tokenToRevoke);
+    setView("login");
+  }
+
+  function handleAccountDeleted() {
+    resetLocalSessionState();
     setView("login");
   }
 
@@ -251,23 +264,37 @@ export function App() {
     <div className="shell">
       <header className="topbar">
         <div className="topbar-left">
-          <button
-            type="button"
-            className="mobile-menu-btn"
-            aria-label="Open workspace menu"
-            aria-expanded={mobileDrawerOpen}
-            onClick={() => setMobileDrawerOpen(true)}
+          {view === "workspace" && (
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              aria-label="Open workspace menu"
+              aria-expanded={mobileDrawerOpen}
+              onClick={() => setMobileDrawerOpen(true)}
+            >
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+                <path
+                  d="M3 5.5H17M3 10H17M3 14.5H17"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
+          <div
+            className="brand-block"
+            role="button"
+            tabIndex={0}
+            style={{ cursor: "pointer" }}
+            onClick={() => setView("workspace")}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setView("workspace");
+              }
+            }}
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-              <path
-                d="M3 5.5H17M3 10H17M3 14.5H17"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-          <div className="brand-block">
             <div className="brand-mark" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
                 <rect x="4" y="4" width="16" height="16" rx="1" stroke="currentColor" strokeWidth="1.5" />
@@ -289,9 +316,27 @@ export function App() {
 
         <div className="topbar-actions">
           {accessToken ? (
-            <button type="button" className="button secondary" onClick={handleSignOut}>
-              Sign out
-            </button>
+            <>
+              <button
+                id="btn-open-profile"
+                type="button"
+                className={
+                  view === "profile"
+                    ? "button primary hide-mobile-xs"
+                    : "button secondary hide-mobile-xs"
+                }
+                onClick={() => setView("profile")}
+              >
+                Profile
+              </button>
+              <button
+                type="button"
+                className="button secondary hide-mobile-xs"
+                onClick={handleSignOut}
+              >
+                Sign out
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -313,14 +358,16 @@ export function App() {
             </>
           )}
 
-          <button type="button" className="button secondary" onClick={handleNewSession}>
-            <span className="label-desktop">New Session</span>
-            <span className="label-mobile">New</span>
-          </button>
+          {view === "workspace" && (
+            <button type="button" className="button secondary" onClick={handleNewSession}>
+              <span className="label-desktop">New Session</span>
+              <span className="label-mobile">New</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {error && (
+      {error && view === "workspace" && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
           <button
@@ -334,6 +381,15 @@ export function App() {
         </div>
       )}
 
+      {view === "profile" ? (
+        <ProfilePage
+          accessToken={accessToken}
+          onBack={() => setView("workspace")}
+          onSignOut={handleSignOut}
+          onRequireSignIn={() => setView("login")}
+          onAccountDeleted={handleAccountDeleted}
+        />
+      ) : (
       <main className="workspace">
         {mobileDrawerOpen && (
           <div
@@ -357,7 +413,31 @@ export function App() {
               ×
             </button>
           </div>
-          {!accessToken && (
+          {accessToken ? (
+            <div className="mobile-drawer-auth">
+              <button
+                id="btn-mobile-open-profile"
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setView("profile");
+                }}
+              >
+                Profile
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  handleSignOut();
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          ) : (
             <div className="mobile-drawer-auth">
               <button
                 type="button"
@@ -702,6 +782,7 @@ export function App() {
           </div>
         </section>
       </main>
+      )}
     </div>
   );
 }
